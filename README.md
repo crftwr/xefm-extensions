@@ -59,6 +59,19 @@ The installed copy still knows where newer versions are published.
 did not. Extensions run inside XeFM with your permissions, so install only
 packages you trust.
 
+## Skills for XeFM's AI agents
+
+[skills/](skills/) holds skills for the AI agent in an XeFM session, not
+extension packages. Copy a skill's folder into `~/.xefm/skills/` and the next
+agent session XeFM starts has it, also as the file-list action
+`skill:<name>` (XeFM 1.18.0). See
+[AI skills](https://github.com/crftwr/xefm/wiki/AI-skills) on the XeFM wiki
+for how to install one.
+
+| Skill | What it does |
+|---|---|
+| [image-resize](skills/image-resize/) | Resize or convert the selected images in bulk: presets, custom size, percentage or longest side; JPEG/PNG/WebP; into the other pane's folder by default |
+
 ## Releases
 
 A release is a tag named `<id>-v<version>` (for example
