@@ -87,6 +87,11 @@ committing.
   *and* with the `xefm` command (see `compute-hash/README.md`), and how to use
   it.
 - Add a row to the package table in the top-level `README.md`.
+- `skills/<name>/` holds skills for XeFM's agent sessions (`SKILL.md` plus
+  its scripts, nothing else in the folder), not packages: no manifest, no
+  release tag. Check one with `xefm skills check` after copying it into
+  `~/.xefm/skills/`, list it in the top-level `README.md` and on the XeFM
+  wiki's AI-skills page.
 - A workaround for an XeFM gap stays small and names the crftwr/xefm issue in
   a comment.
 
