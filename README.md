@@ -70,7 +70,7 @@ for how to install one.
 
 | Skill | What it does |
 |---|---|
-| [image-resize](skills/image-resize/) | Resize or convert the selected images in bulk: presets, custom size, percentage or longest side; JPEG/PNG/WebP; into the other pane's folder by default |
+| [image-resize](skills/image-resize/) | Resize or convert the selected images in bulk: presets, custom size, percentage or longest side; JPEG/PNG/WebP; saved beside the originals under new names or into the other pane, as you pick |
 
 ## Releases
 
