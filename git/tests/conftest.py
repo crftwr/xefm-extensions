@@ -45,3 +45,13 @@ def work(tmp_path, monkeypatch):
     write(root, "notes.txt", "todo\n")
     write(root, "docs/guide.md", "guide\n")
     return root
+
+
+@pytest.fixture(autouse=True)
+def _fresh_status():
+    """Each test asks git afresh: a repository's status is reused for a
+    second, and a test changes its repository between two questions."""
+    from xefm_git import repo
+    repo.forget_status()
+    yield
+    repo.forget_status()
