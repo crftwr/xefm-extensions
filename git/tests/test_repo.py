@@ -108,3 +108,47 @@ def test_a_windows_path_gets_forward_slashes():
 @pytest.mark.parametrize("text", ["git:///proj", "git:///proj#HEAD", "file:///x", "git://#HEAD:a"])
 def test_not_a_revision_uri(text):
     assert repo.split_uri(text) is None
+
+
+def test_one_git_status_answers_every_folder_of_the_repository(work, monkeypatch):
+    # A flat list of a whole tree asks once per folder; one process per
+    # folder paused the UI thread thousands of times (each start stops every
+    # thread of a free-threaded Python).
+    from conftest import write
+    for i in range(30):
+        write(work, f"many/d{i}/f.txt", "x")
+    calls = []
+    real = repo.run
+    monkeypatch.setattr(repo, "run", lambda cwd, *a, **k: (calls.append(a), real(cwd, *a, **k))[1])
+    for i in range(30):
+        assert repo.folder_status(os.path.join(work, "many", f"d{i}"), ["f.txt"]) == ["?"]
+    assert repo.folder_status(os.path.join(work, "src"), ["app.py"]) == ["M"]
+    assert [a[0] for a in calls] == ["status"]
+
+
+def test_a_folder_inside_an_untracked_folder_marks_its_entries(work):
+    from conftest import write
+    write(work, "docs/deep/more.md", "x")
+    assert repo.folder_status(os.path.join(work, "docs"), ["guide.md", "deep"]) == ["?", "?"]
+    assert repo.folder_status(os.path.join(work, "docs", "deep"), ["more.md"]) == ["?"]
+
+
+def test_a_change_after_the_reuse_window_is_seen(work, monkeypatch):
+    from conftest import write
+    lib = os.path.join(work, "lib")
+    assert repo.folder_status(lib, ["util.py"]) == [None]
+    write(work, "lib/util.py", "def g(): pass\n")
+    assert repo.folder_status(lib, ["util.py"]) == [None]      # within the window
+    monkeypatch.setattr(repo, "STATUS_REUSE", 0.0)
+    assert repo.folder_status(lib, ["util.py"]) == ["M"]
+
+
+def test_a_folder_named_in_decomposed_form_is_found(work):
+    # macOS hands a name back decomposed where git may print it composed.
+    import unicodedata
+    from conftest import write
+    write(work, "café/menu.txt", "x")
+    decomposed = os.path.join(work, unicodedata.normalize("NFD", "café"))
+    if not os.path.isdir(decomposed):
+        pytest.skip("this file system tells the two forms apart")
+    assert repo.folder_status(decomposed, ["menu.txt"]) == ["?"]

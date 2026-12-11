@@ -3,6 +3,8 @@ the whole module is testable against a scratch repository."""
 
 import os
 import subprocess
+import threading
+import time
 import unicodedata
 from typing import NamedTuple
 
@@ -61,15 +63,22 @@ def work_tree(directory) -> WorkTree | None:
 def in_work_tree(directory) -> bool:
     """Whether ``directory`` is inside a working tree, by looking for
     ``.git`` above it — no process, since it runs for every folder opened."""
-    path = os.path.abspath(str(directory))
+    return top_of(directory) is not None
+
+
+def top_of(directory) -> str | None:
+    """The top of the working tree ``directory`` is in, found by looking for
+    ``.git`` above it (a folder, or the file a linked worktree or a
+    submodule has) — no process. None outside one, and inside ``.git``."""
+    path = os.path.realpath(os.path.abspath(str(directory)))
     while True:
+        if os.path.basename(path) == ".git":
+            return None
         if os.path.exists(os.path.join(path, ".git")):
-            return os.path.basename(path) != ".git"
+            return path
         parent = os.path.dirname(path)
         if parent == path:
-            return False
-        if os.path.basename(path) == ".git":
-            return False
+            return None
         path = parent
 
 
@@ -97,11 +106,12 @@ def letter(xy: str) -> str:
     return "M"
 
 
-def status(top) -> list[tuple[str, str]]:
+def status(top, untracked_files: bool = False) -> list[tuple[str, str]]:
     """``(letter, path)`` for every change in the repository at ``top``,
     paths relative to it with ``/``. An untracked folder is one entry
-    ending in ``/``."""
-    out = run(top, "status", "--porcelain=v1", "-z", "--ignore-submodules=dirty")
+    ending in ``/``, unless ``untracked_files`` lists each file in it."""
+    out = run(top, "status", "--porcelain=v1", "-z", "--ignore-submodules=dirty",
+              *(["--untracked-files=all"] if untracked_files else []))
     items = out.split("\0")
     changes, i = [], 0
     while i < len(items):
@@ -116,33 +126,76 @@ def status(top) -> list[tuple[str, str]]:
     return changes
 
 
+#: Seconds a repository's ``git status`` answers for. A listing asks once
+#: per folder, and a flat list of a whole tree holds thousands of folders:
+#: one ``git status`` of the repository answers all of them, where one per
+#: folder started thousands of processes - and each start pauses every
+#: thread of a free-threaded Python, the UI thread among them. Short, so the
+#: re-list that follows a save (the file monitor waits 200 ms) still asks
+#: git again.
+STATUS_REUSE = 1.0
+
+_status_lock = threading.Lock()
+#: ``top -> (when the run started, {prefix: {name: letter}})``.
+_status_cache: dict[str, tuple[float, dict]] = {}
+#: ``top -> lock`` held while that repository's ``git status`` runs, so
+#: two folders asked for at once share the run.
+_status_runs: dict[str, threading.Lock] = {}
+
+
+def _by_folder(changes) -> dict[str, dict[str, str]]:
+    """``{prefix: {name: letter}}``: for every folder holding a change, each
+    of its entries with the most important change inside it. ``prefix`` is
+    ``""`` at the top, else the folder's path ending in ``/``."""
+    out: dict[str, dict[str, str]] = {}
+    for code, path in changes:
+        parts = [nfc(p) for p in path.rstrip("/").split("/")]
+        for depth in range(len(parts)):
+            prefix = "".join(p + "/" for p in parts[:depth])
+            name = parts[depth]
+            best = out.setdefault(prefix, {})
+            if name not in best or ORDER.index(code) < ORDER.index(best[name]):
+                best[name] = code
+    return out
+
+
+def _folder_index(top: str) -> dict[str, dict[str, str]]:
+    """The changes of the repository at ``top``, by folder - one ``git
+    status`` per repository, reused for :data:`STATUS_REUSE` seconds.
+    Raises GitError."""
+    with _status_lock:
+        run_lock = _status_runs.setdefault(top, threading.Lock())
+    with run_lock:
+        found = _status_cache.get(top)
+        if found is not None and time.monotonic() - found[0] < STATUS_REUSE:
+            return found[1]
+        started = time.monotonic()
+        # Every untracked file, not the folder that holds them: a folder
+        # inside an untracked one needs its own entries marked.
+        index = _by_folder(status(top, untracked_files=True))
+        _status_cache[top] = (started, index)
+        return index
+
+
+def forget_status() -> None:
+    """Drop every repository's reused ``git status``: the next question asks
+    git again."""
+    with _status_lock:
+        _status_cache.clear()
+
+
 def folder_status(directory, names) -> list[str | None]:
     """One letter per name in ``directory`` — the file's, or for a folder
     the most important one of the changes inside it — or None."""
-    tree = work_tree(directory)
-    if tree is None:
+    top = top_of(directory)
+    if top is None:
         return [None] * len(names)
+    rel = os.path.relpath(os.path.realpath(os.path.abspath(str(directory))), top)
+    prefix = "" if rel == "." else rel.replace(os.sep, "/") + "/"
     try:
-        changes = run(tree.top, "status", "--porcelain=v1", "-z",
-                      "--ignore-submodules=dirty", "--", tree.prefix or ".")
+        best = _folder_index(top).get(nfc(prefix), {})
     except GitError:
         return [None] * len(names)
-    best: dict[str, str] = {}
-    items, i = changes.split("\0"), 0
-    while i < len(items):
-        item = items[i]
-        i += 1
-        if len(item) < 4:
-            continue
-        xy, path = item[:2], item[3:]
-        if "R" in xy or "C" in xy:
-            i += 1
-        if not path.startswith(tree.prefix):
-            continue
-        name = nfc(path[len(tree.prefix):].split("/")[0])
-        code = letter(xy)
-        if name not in best or ORDER.index(code) < ORDER.index(best[name]):
-            best[name] = code
     return [best.get(nfc(name)) for name in names]
 
 

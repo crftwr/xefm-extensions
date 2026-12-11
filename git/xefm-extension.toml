@@ -1,6 +1,6 @@
 [extension]
 id = "git"
-version = "0.1.0"
+version = "0.1.1"
 api_version = 1
 name = "Git"
 description = "Git status beside each name, the changed files as one list, any revision as a read-only folder, and diffs against it"
@@ -8,8 +8,9 @@ min_xefm = "1.12.0"
 homepage = "https://github.com/crftwr/xefm-extensions/tree/main/git"
 updates = "github:crftwr/xefm-extensions/git"
 
-# One `git status` per folder answers every row. A folder gets the most
-# important status of the changes inside it.
+# One `git status` per repository answers every row of every folder in it
+# (reused for a second). A folder gets the most important status of the
+# changes inside it.
 [contributes.attributes."git.status"]
 label = "Git status"
 type = "enum"
